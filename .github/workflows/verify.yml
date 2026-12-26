@@ -1,0 +1,44 @@
+name: Check public app-ads.txt
+on:
+  push:
+    branches: [verify-app-ads-1227]
+permissions: {}
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 16
+    steps:
+      - name: Verify public DNS, HTTP, HTTPS and crawler responses
+        shell: bash
+        run: |
+          set -euo pipefail
+          host=apps.equilibra-ai.es
+          url="https://$host/app-ads.txt"
+          expected=5d487b8f7864b2c6afba0a55bdbc036f9d3c2372be21217cbf289d3f688204ac
+          getent ahostsv4 "$host" || true
+          curl -sS --max-time 15 -o /dev/null -w 'HTTP status=%{http_code} redirect=%{redirect_url}\n' "http://$host/app-ads.txt" || true
+          for attempt in {1..13}; do
+            date -u
+            if curl -fsS --max-time 10 "$url" -o ads; then
+              echo "$expected  ads" | sha256sum -c -
+              break
+            fi
+            if [ "$attempt" = 13 ]; then exit 1; fi
+            sleep 60
+          done
+          curl -fsS --max-time 12 "https://$host/robots.txt" -o robots
+          grep -Fx 'User-agent: *' robots
+          grep -Fx 'Allow: /' robots
+          echo "DIRECT=$(grep -ci ', *DIRECT' ads) RESELLER=$(grep -ci ', *RESELLER' ads)"
+          failed=0
+          for ua in curl/8.13.0 Mozilla/5.0 Google-adstxt Mediapartners-Google AdsBot-Google Googlebot ContextWeb Eskimi Blokazo-AppAds-Check/1.0; do
+            for method in GET HEAD; do
+              options=()
+              if [ "$method" = HEAD ]; then options=(-I); fi
+              response=$(curl -sS --max-time 12 "${options[@]}" -A "$ua" -o output -w '%{http_code} %{content_type} %{size_download}' "$url") || failed=1
+              echo "$ua $method $response"
+              [[ "$response" == "200 text/plain"* ]] || failed=1
+              if [ "$method" = GET ]; then echo "$expected  output" | sha256sum -c - || failed=1; fi
+            done
+          done
+          exit "$failed"
