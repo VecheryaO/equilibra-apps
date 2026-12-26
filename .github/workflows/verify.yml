@@ -1,4 +1,4 @@
-name: Check public app-ads.txt
+name: Verify public catalog and app-ads.txt
 on:
   push:
     branches: [verify-app-ads-1227]
@@ -15,6 +15,13 @@ jobs:
           host=apps.equilibra-ai.es
           url="https://$host/app-ads.txt"
           expected=5d487b8f7864b2c6afba0a55bdbc036f9d3c2372be21217cbf289d3f688204ac
+          curl --retry 4 --retry-all-errors --retry-delay 10 -fSs --max-time 15 "https://$host/" -o index.html
+          echo "6164b866f222a3d09758353ae454f8634cf46a968e25d46b75edabf315e32679  index.html" | sha256sum -c -
+          test "$(grep -c 'class="play"' index.html)" -eq 14
+          test "$(grep -c '>Privacy</a>' index.html)" -eq 14
+          for file in brand.svg catalog.css $(grep -oE 'icons/[a-z-]+\.png' index.html); do
+            curl -fsS --max-time 10 -w "$file %{http_code} %{size_download}\n" "https://$host/$file" -o /dev/null
+          done
           getent ahostsv4 "$host" || true
           curl -sS --max-time 15 -o /dev/null -w 'HTTP status=%{http_code} redirect=%{redirect_url}\n' "http://$host/app-ads.txt" || true
           for attempt in {1..13}; do
